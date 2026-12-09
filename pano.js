@@ -322,10 +322,6 @@ function vrInput() {
     u.dot.visible = !!h; if (h) u.dot.position.copy(h.point);
     const gp = u.gp;
     if (!gp) continue;
-    // A or X (or B / Y): open / close the room list
-    const pressed = !!(gp.buttons[4]?.pressed || gp.buttons[5]?.pressed);
-    if (pressed && !u.btn) toggleMenu();
-    u.btn = pressed;
     if (gp.axes.length >= 4 && u.hand === 'right') {   // right stick: snap turn
       const x = gp.axes[2];
       if (Math.abs(x) > 0.7 && snapReady) { rig.rotation.y -= Math.sign(x) * Math.PI / 6; snapReady = false; }
@@ -383,7 +379,7 @@ renderer.setAnimationLoop(() => {
     m.ring.material.color.setScalar(on ? 1 : 0.85);
   }
   for (const b of menuButtons) { const t = b === hovered ? 1.08 : 1; b.scale.setScalar(b.scale.x + (t - b.scale.x) * k); }
-  menu.visible = xr && menuOpen;
+  menu.visible = false;   // no room list in VR: move with the floor rings only
   if (titleMesh) {
     titleT -= dt; titleMesh.visible = xr && titleT > 0;
     titleMesh.position.set(-Math.sin(headYaw) * 2.2, 0.45, -Math.cos(headYaw) * 2.2); titleMesh.rotation.set(0, headYaw, 0);
