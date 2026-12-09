@@ -1,0 +1,27 @@
+:root { --ink:#1c1a17; --gold:#c9a45c; --paper:#f6f2ea; }
+* { box-sizing: border-box; }
+html, body { margin:0; height:100%; overflow:hidden; background:#111; font: 15px/1.4 "Segoe UI", system-ui, sans-serif; color: var(--paper); }
+canvas { display:block; touch-action:none; }
+#loading { position:fixed; inset:0; display:grid; place-content:center; text-align:center; gap:12px; background:#15130f; z-index:10; }
+#loading .brand { letter-spacing:.3em; color:var(--gold); font-weight:700; }
+#ltitle { font-size:26px; }
+.bar { width:320px; height:4px; background:#333; border-radius:2px; overflow:hidden; }
+.bar i { display:block; height:100%; width:0; background:var(--gold); transition:width .2s; }
+#lmsg { color:#999; font-size:13px; }
+#hud { position:fixed; inset:0; pointer-events:none; }
+#hud > * { pointer-events:auto; }
+#top { position:absolute; top:0; left:0; right:0; display:flex; gap:14px; align-items:center; padding:10px 16px; background:linear-gradient(#000a,#0000); }
+#top .back { color:var(--paper); text-decoration:none; opacity:.8; }
+#top b { font-weight:600; }
+#mode { margin-left:auto; font-size:12px; color:var(--gold); }
+#zones { position:absolute; left:16px; bottom:56px; display:flex; flex-direction:column; gap:6px; }
+#zones button, #exitpano { font:inherit; color:var(--paper); background:#000b; border:1px solid #fff3; border-radius:999px; padding:7px 14px; cursor:pointer; text-align:left; }
+#zones button:hover, #exitpano:hover { border-color:var(--gold); }
+#zones .row { display:flex; gap:6px; }
+#zones button.pb { color:#1c1a17; background:var(--gold); border-color:var(--gold); font-weight:700; font-size:12px; }
+#help { position:absolute; bottom:12px; left:16px; right:200px; font-size:12px; opacity:.65; }
+#exitpano { position:absolute; top:56px; left:50%; transform:translateX(-50%); }
+#entervr { position:absolute; bottom:16px; right:16px; font:700 15px "Segoe UI", sans-serif; letter-spacing:.08em; color:#1c1a17; background:var(--gold); border:0; border-radius:999px; padding:12px 26px; cursor:pointer; }
+#entervr:disabled { background:#555; color:#bbb; cursor:default; }
+#vrlog { position:absolute; bottom:68px; right:16px; max-width:420px; font-size:13px; background:#000c; border:1px solid var(--gold); border-radius:10px; padding:8px 12px; }
+@media (max-width:700px){ #help{display:none} #zones{bottom:70px} }

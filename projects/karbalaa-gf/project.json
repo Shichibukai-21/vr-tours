@@ -1,0 +1,16 @@
+{
+  "id": "karbalaa-gf",
+  "title": "Karbalaa Sales Building",
+  "subtitle": "Ground Floor",
+  "cover": "pano/main-hall.jpg",
+  "start": "Reception",
+  "startYaw": 0,
+  "models": { "pc": "model-pc.glb", "quest": "model-quest.glb" },
+  "walk": "walk.json",
+  "spots": "spots.json",
+  "lightmap": "lightmap.json",
+  "lightmapSkip": ["GF ISO - Floor"],
+  "exposure": 1.0,
+  "envPano": "pano/main-hall.jpg",
+  "envIntensity": 1.0
+}

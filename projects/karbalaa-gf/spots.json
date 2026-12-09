@@ -1,0 +1,37 @@
+[
+ {
+  "name": "Reception",
+  "kind": "zone+pano",
+  "x": 1.45,
+  "y": 10.95,
+  "clear": 1.94
+ },
+ {
+  "name": "Main Hall",
+  "kind": "zone+pano",
+  "x": 0.25,
+  "y": 19.45,
+  "clear": 2.23
+ },
+ {
+  "name": "Sofa Lounge",
+  "kind": "pano",
+  "x": -2.75,
+  "y": 18.65,
+  "clear": 1.61
+ },
+ {
+  "name": "Cafe Lounge",
+  "kind": "zone+pano",
+  "x": -0.75,
+  "y": 29.55,
+  "clear": 1.51
+ },
+ {
+  "name": "Meeting Room",
+  "kind": "zone+pano",
+  "x": 2.85,
+  "y": 31.05,
+  "clear": 1.04
+ }
+]

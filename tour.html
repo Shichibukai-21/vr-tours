@@ -1,0 +1,27 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>VR Tour</title>
+<link rel="stylesheet" href="tour.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="loading"><div class="brand">VR TOUR</div><div id="ltitle"></div><div class="bar"><i id="lbar"></i></div><div id="lmsg">Loading…</div></div>
+<div id="hud" hidden>
+  <div id="top"><a href="./" class="back">‹ Projects</a><b id="ptitle"></b><span id="mode"></span></div>
+  <div id="zones"></div>
+  <div id="help">Drag to look · W A S D / arrows to walk · click a bubble to jump · <b>360°</b> bubbles open the photoreal view</div>
+  <button id="exitpano" hidden>✕ Back to walking</button>
+  <button id="entervr" hidden>ENTER VR</button>
+  <div id="vrlog" hidden></div>
+</div>
+<script type="module" src="tour.js?v=5"></script>
+</body>
+</html>
