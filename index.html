@@ -27,7 +27,7 @@
   for (const id of ids) {
     const p = await fetch(`projects/${id}/project.json`).then(r => r.json()).catch(() => null);
     if (!p) continue;
-    const a = document.createElement('a'); a.className = 'card'; a.href = `tour.html?p=${encodeURIComponent(id)}`;
+    const a = document.createElement('a'); a.className = 'card'; a.href = `pano.html?p=${encodeURIComponent(id)}`;
     a.innerHTML = `<div class="cover" style="background-image:url('projects/${id}/${p.cover}')"></div>
       <div class="info"><b></b><span></span><br><span class="go">Enter tour ›</span></div>`;
     a.querySelector('b').textContent = p.title; a.querySelector('span').textContent = p.subtitle || '';

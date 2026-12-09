@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>360 Tour</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font-family: "Segoe UI", system-ui, sans-serif; color: #f3ead8; }
+  canvas { display: block; touch-action: none; }
+  #loading { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: #0d0c0a; z-index: 10; transition: opacity .5s; }
+  #loading .brand { letter-spacing: .35em; font-size: 13px; color: #c9a45c; }
+  #loading .title { font-size: 26px; font-weight: 600; text-align: center; padding: 0 20px; }
+  #loading .bar { width: 220px; height: 3px; background: #2a2620; border-radius: 2px; overflow: hidden; }
+  #loading .bar i { display: block; height: 100%; width: 0; background: #c9a45c; transition: width .2s; }
+  #top { position: fixed; top: 0; left: 0; right: 0; padding: 14px 18px; display: flex; align-items: baseline; gap: 12px;
+         background: linear-gradient(#000a, #0000); pointer-events: none; }
+  #top b { font-size: 17px; } #top span { color: #c9a45c; font-size: 14px; }
+  #rooms { position: fixed; left: 14px; bottom: 14px; display: flex; flex-direction: column; gap: 7px; }
+  #rooms button { all: unset; cursor: pointer; padding: 8px 15px; border-radius: 20px; background: #000b; border: 1px solid #ffffff22;
+                  font-size: 14px; backdrop-filter: blur(6px); }
+  #rooms button:hover { border-color: #c9a45c; }
+  #rooms button.on { background: #c9a45c; color: #15120c; font-weight: 600; }
+  #hint { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); font-size: 13px; color: #ffffffb0;
+          background: #0008; padding: 6px 14px; border-radius: 16px; pointer-events: none; white-space: nowrap; }
+  #vr { position: fixed; right: 16px; bottom: 16px; all-initial: none; cursor: pointer; padding: 12px 26px; border-radius: 26px;
+        background: #c9a45c; color: #15120c; font-weight: 700; letter-spacing: .08em; border: 0; font-size: 15px; display: none; }
+  #fade { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity .35s; }
+  @media (max-width: 700px) { #hint { display: none; } }
+</style>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }
+</script>
+</head>
+<body>
+<div id="loading"><div class="brand">360 TOUR</div><div class="title" id="ltitle"></div><div class="bar"><i id="lbar"></i></div></div>
+<div id="top"><b id="ptitle"></b><span id="room"></span></div>
+<div id="rooms"></div>
+<div id="hint">Drag to look around · scroll to zoom · click a marker to move</div>
+<button id="vr">ENTER VR</button>
+<div id="fade"></div>
+<script type="module" src="pano.js?v=1"></script>
+</body>
+</html>
