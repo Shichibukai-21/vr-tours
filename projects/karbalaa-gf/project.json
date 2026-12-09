@@ -9,7 +9,7 @@
   "walk": "walk.json",
   "spots": "spots.json",
   "lightmap": "lightmap.json",
-  "lightmapSkip": ["GF ISO - Floor"],
+  "lightmapSkipOld": ["GF ISO - Floor"],
   "exposure": 1.0,
   "envPano": "pano/main-hall.jpg",
   "envIntensity": 1.0

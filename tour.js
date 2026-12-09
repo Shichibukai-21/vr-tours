@@ -385,13 +385,21 @@ async function makeVRButton() {
         const lm = await getJSON(project.lightmap);
         const skip = new Set((project.lightmapSkip || []).map((n) => THREE.PropertyBinding.sanitizeNodeName(n)));
         const names = new Set(lm.objects.map((n) => THREE.PropertyBinding.sanitizeNodeName(n)).filter((n) => !skip.has(n)));
-        const tex0 = await new THREE.TextureLoader().loadAsync(BASE + lm.image);
-        tex0.colorSpace = THREE.SRGBColorSpace; tex0.flipY = false; tex0.anisotropy = 4;
-        const tex1 = tex0.clone(); tex1.channel = 1; tex0.channel = 0;
+        const loadMap = async (file) => {
+          const t = await new THREE.TextureLoader().loadAsync(BASE + file);
+          t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.anisotropy = 8;
+          t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter;
+          const t1 = t.clone(); t1.channel = 1; t.channel = 0;
+          return [t, t1];
+        };
+        const split = lm.mode === 'split';
+        // split: albedo (colour) + light maps; older bakes: one map
+        const [tex0, tex1] = await loadMap(split ? lm.light : lm.image);
+        const [alb0, alb1] = split ? await loadMap(lm.albedo) : [null, null];
         const gain = (Math.PI / (lm.scale || 1)) * (project.lightMapGain || 1);
-        // small copy of the lightmap to detect surfaces whose bake is mostly black (glossy/mirror materials)
+        // small copy of the colour (or single) map to detect surfaces Cycles sees as black (glossy/mirror materials)
         const S = 256, cv = document.createElement('canvas'); cv.width = cv.height = S;
-        const cx = cv.getContext('2d', { willReadFrequently: true }); cx.drawImage(tex0.image, 0, 0, S, S);
+        const cx = cv.getContext('2d', { willReadFrequently: true }); cx.drawImage(tex0.image, 0, 0, S, S);   // black baked light = mirror-like surface -> keep real-time material
         const px = cx.getImageData(0, 0, S, S).data;
         const darkShare = (uv) => {
           let dark = 0, n = 0; const step = Math.max(1, Math.floor(uv.count / 300));
@@ -409,8 +417,26 @@ async function makeVRButton() {
           if (!owner) return;
           if (skipPrefix.some((p) => owner.name.startsWith(p))) return;
           const uvA = o.geometry.attributes.uv1 || o.geometry.attributes.uv;
-          if (uvA && darkShare(uvA) > (project.lightmapDarkLimit ?? 0.35)) { dropped.push(owner.name); return; }
-          const tex = o.geometry.attributes.uv1 ? tex1 : tex0;
+          const second = !!o.geometry.attributes.uv1;
+          const tex = second ? tex1 : tex0;
+          const dark = uvA && darkShare(uvA) > (project.lightmapDarkLimit ?? 0.35);
+          if (split) {
+            if (dark && !(project.glossyLightmap && new RegExp(project.glossyLightmap, 'i').test(owner.name))) { dropped.push(owner.name); return; }
+            if (dark) {
+              // glossy floor: keep its real material + reflections, add baked light & shadows
+              const fixG = (m) => { m = m.clone(); m.lightMap = tex; m.lightMapIntensity = gain; m.envMapIntensity = project.glossyEnv ?? 0.6; return m; };
+              o.material = Array.isArray(o.material) ? o.material.map(fixG) : fixG(o.material);
+              dropped.push(owner.name + ' (glossy)');
+            } else {
+              // matte surface: Cycles colour x Cycles light (cheap and exact), light reflections from the room env
+              const alb = second ? alb1 : alb0;
+              // unlit material: result = Cycles colour x Cycles light, nothing added on top
+              const fixM = (m) => new THREE.MeshBasicMaterial({ map: alb, lightMap: tex, lightMapIntensity: gain * (project.lightMapGain || 1), side: m.side });
+              o.material = Array.isArray(o.material) ? o.material.map(fixM) : fixM(o.material);
+            }
+            n++; return;
+          }
+          if (dark) { dropped.push(owner.name); return; }
           const fix = lm.mode === 'shaded'
             // bake already holds colour x light: show it as-is (exactly the Cycles look of that surface)
             ? (m) => new THREE.MeshBasicMaterial({ map: tex, color: new THREE.Color().setScalar((1 / (lm.scale || 1)) * (project.lightMapGain || 1)),

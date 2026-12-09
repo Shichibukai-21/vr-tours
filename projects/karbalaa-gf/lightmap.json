@@ -1,7 +1,8 @@
 {
-    "image":  "lightmap.jpg",
-    "scale":  0.5,
-    "mode":  "shaded",
+    "mode":  "split",
+    "albedo":  "albedo.jpg",
+    "light":  "light.jpg",
+    "scale":  0.25,
     "objects":  [
                     "Arch - Abbasid group 2 large centre",
                     "Arch - Abbasid group 1 smaller left.003",
