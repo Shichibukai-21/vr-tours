@@ -367,6 +367,12 @@ async function makeVRButton() {
         const ms = Array.isArray(o.material) ? o.material : [o.material];
         ms.forEach((m) => {
           if (m.envMapIntensity !== undefined) m.envMapIntensity = 0.7;
+          // Blender's sheen is a subtle velvet glow; at glTF's full white strength it looks like frost
+          if (m.sheen > 0) { m.sheen = Math.min(m.sheen, 0.3); m.sheenColor && m.sheenColor.copy(m.color).multiplyScalar(0.8); }
+          // cut-out textures (leaves): hard edge, no sorting problems
+          if (m.transparent && m.map && !(m.transmission > 0) && !/glass|glaz|mirror/i.test(m.name)) {
+            m.transparent = false; m.alphaTest = 0.5; m.depthWrite = true; m.side = THREE.DoubleSide;
+          }
           // glass: real transmission is slow and often turns opaque; use cheap clear glass with reflections
           if (m.transmission > 0 || /glass|glaz|mirror/i.test(m.name)) {
             if (/mirror/i.test(m.name)) { m.metalness = 1; m.roughness = 0.02; return; }
@@ -389,13 +395,14 @@ async function makeVRButton() {
           const t = await new THREE.TextureLoader().loadAsync(BASE + file);
           t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.anisotropy = 8;
           t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter;
-          const t1 = t.clone(); t1.channel = 1; t.channel = 0;
-          return [t, t1];
+          // one copy per UV channel: the lightmap UV is always the object's LAST UV map (uv, uv1, uv2 or uv3)
+          const per = [t, ...[1, 2, 3].map((c) => { const x = t.clone(); x.channel = c; return x; })]; t.channel = 0;
+          return per;
         };
         const split = lm.mode === 'split';
         // split: albedo (colour) + light maps; older bakes: one map
-        const [tex0, tex1] = await loadMap(split ? lm.light : lm.image);
-        const [alb0, alb1] = split ? await loadMap(lm.albedo) : [null, null];
+        const texC = await loadMap(split ? lm.light : lm.image), tex0 = texC[0];
+        const albC = split ? await loadMap(lm.albedo) : [];
         const gain = (Math.PI / (lm.scale || 1)) * (project.lightMapGain || 1);
         // small copy of the colour (or single) map to detect surfaces Cycles sees as black (glossy/mirror materials)
         const S = 256, cv = document.createElement('canvas'); cv.width = cv.height = S;
@@ -416,10 +423,11 @@ async function makeVRButton() {
           const owner = names.has(o.name) ? o : (o.parent && names.has(o.parent.name) ? o.parent : null);
           if (!owner) return;
           if (skipPrefix.some((p) => owner.name.startsWith(p))) return;
-          const uvA = o.geometry.attributes.uv1 || o.geometry.attributes.uv;
-          const second = !!o.geometry.attributes.uv1;
-          const tex = second ? tex1 : tex0;
-          const dark = uvA && darkShare(uvA) > (project.lightmapDarkLimit ?? 0.35);
+          const A = o.geometry.attributes;
+          const ch = A.uv3 ? 3 : A.uv2 ? 2 : A.uv1 ? 1 : 0;
+          const uvA = A[ch ? 'uv' + ch : 'uv'];
+          const tex = texC[ch];
+          const dark = uvA && darkShare(uvA) > (project.lightmapDarkLimit ?? (split ? 0.75 : 0.35));   // ~50% dark is normal: back faces against walls/ground
           if (split) {
             if (dark && !(project.glossyLightmap && new RegExp(project.glossyLightmap, 'i').test(owner.name))) { dropped.push(owner.name); return; }
             if (dark) {
@@ -429,7 +437,7 @@ async function makeVRButton() {
               dropped.push(owner.name + ' (glossy)');
             } else {
               // matte surface: Cycles colour x Cycles light (cheap and exact), light reflections from the room env
-              const alb = second ? alb1 : alb0;
+              const alb = albC[ch];
               // unlit material: result = Cycles colour x Cycles light, nothing added on top
               const fixM = (m) => new THREE.MeshBasicMaterial({ map: alb, lightMap: tex, lightMapIntensity: gain * (project.lightMapGain || 1), side: m.side });
               o.material = Array.isArray(o.material) ? o.material.map(fixM) : fixM(o.material);
