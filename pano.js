@@ -1,6 +1,9 @@
 // 360-only tour: shows the Cycles panoramas exactly as rendered, with markers pointing at the real
 // direction of the other rooms. Works on desktop, phone and in VR (Quest browser).
 import * as THREE from 'three';
+import { XRControllerModelFactory } from 'three/addons/webxr/XRControllerModelFactory.js';
+import { XRHandModelFactory } from 'three/addons/webxr/XRHandModelFactory.js';
+const EYE = 1.6;                        // panoramas were rendered 1.6 m above the floor
 
 const qs = new URLSearchParams(location.search);
 const PID = qs.get('p') || 'karbalaa-gf';
@@ -56,23 +59,28 @@ function labelTexture(draw, w, h) {
 function roundRect(g, x, y, w, h, r) { g.beginPath(); g.roundRect(x, y, w, h, r); }
 const GOLD = '#c9a45c';
 
-function markerTexture(name, meters) {
+// flat ring that lies on the floor, chevron pointing away from you (Street View style)
+let ringTex = null;
+function ringTexture() {
+  if (ringTex) return ringTex;
+  ringTex = labelTexture((g, w) => {
+    const c = w / 2;
+    g.fillStyle = 'rgba(0,0,0,0.28)'; g.beginPath(); g.arc(c, c, c - 8, 0, Math.PI * 2); g.fill();
+    g.lineWidth = 20; g.strokeStyle = 'rgba(255,255,255,0.95)'; g.beginPath(); g.arc(c, c, c - 22, 0, Math.PI * 2); g.stroke();
+    g.lineWidth = 8; g.strokeStyle = GOLD; g.beginPath(); g.arc(c, c, c - 44, 0, Math.PI * 2); g.stroke();
+    g.lineWidth = 22; g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = '#fff';
+    g.beginPath(); g.moveTo(c - 62, c + 26); g.lineTo(c, c - 36); g.lineTo(c + 62, c + 26); g.stroke();
+  }, 256, 256);
+  return ringTex;
+}
+function nameTexture(name, meters) {
   return labelTexture((g, w, h) => {
-    // circle with arrow
-    const cx = w / 2, cy = 120, r = 92;
-    g.fillStyle = 'rgba(10,9,7,0.72)'; g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.fill();
-    g.lineWidth = 9; g.strokeStyle = GOLD; g.stroke();
-    g.fillStyle = '#fff'; g.beginPath();
-    g.moveTo(cx, cy - 52); g.lineTo(cx + 44, cy + 6); g.lineTo(cx + 15, cy + 6); g.lineTo(cx + 15, cy + 48);
-    g.lineTo(cx - 15, cy + 48); g.lineTo(cx - 15, cy + 6); g.lineTo(cx - 44, cy + 6); g.closePath(); g.fill();
-    // name plate
-    g.font = '600 58px Segoe UI, system-ui, sans-serif'; const tw = g.measureText(name).width;
-    const pw = Math.min(w - 20, tw + 70), px = cx - pw / 2;
-    g.fillStyle = 'rgba(10,9,7,0.78)'; roundRect(g, px, 236, pw, 92, 46); g.fill();
-    g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(name, cx, 284);
-    g.font = '500 40px Segoe UI, system-ui, sans-serif'; g.fillStyle = GOLD;
-    g.fillText(meters < 1 ? '' : Math.round(meters) + ' m', cx, 370);
-  }, 640, 400);
+    g.font = '600 64px Segoe UI, system-ui, sans-serif';
+    const txt = name + (meters >= 1 ? '  ·  ' + Math.round(meters) + ' m' : '');
+    const tw = Math.min(w - 16, g.measureText(txt).width + 72);
+    g.fillStyle = 'rgba(10,9,7,0.74)'; roundRect(g, (w - tw) / 2, 8, tw, h - 16, (h - 16) / 2); g.fill();
+    g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, w / 2, h / 2 + 3);
+  }, 1024, 128);
 }
 
 function buttonTexture(text, on) {
@@ -85,45 +93,52 @@ function buttonTexture(text, on) {
 }
 
 // ---------- markers toward the other rooms ----------
-const markers = [];      // {mesh, spot}
+// markers live in the world (on the pano's floor), not on your head
+const markerRoot = new THREE.Group(); scene.add(markerRoot);
+const markers = [];      // {group, ring, label, spot}
 function buildMarkers() {
-  markers.forEach((m) => { around.remove(m.mesh); m.mesh.material.map.dispose(); m.mesh.material.dispose(); });
+  markers.forEach((m) => { markerRoot.remove(m.group, m.label); m.label.material.map.dispose(); m.label.material.dispose(); m.ring.material.dispose(); });
   markers.length = 0;
-  const placed = [];       // angles already used, to stack markers that point the same way
-  const others = neighbours(cur)
-    .map((s) => ({ s, dx: s.x - cur.x, dz: -(s.y - cur.y) }))      // Blender (x, y) -> three (x, -z)
-    .sort((a, b) => Math.hypot(a.dx, a.dz) - Math.hypot(b.dx, b.dz));
-  for (const { s, dx, dz } of others) {
-    const dist = Math.hypot(dx, dz);
-    const ang = Math.atan2(dx, dz);
-    const stack = placed.filter((a) => Math.abs(Math.atan2(Math.sin(a - ang), Math.cos(a - ang))) < 0.22).length;
-    placed.push(ang);
-    const R = THREE.MathUtils.clamp(dist * 0.55, 2.2, 4.2); // nearer rooms appear nearer
-    const dir = new THREE.Vector3(dx, 0, dz).normalize();
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.96, 0.6),
-      new THREE.MeshBasicMaterial({ map: markerTexture(s.name, dist), transparent: true, depthTest: false, toneMapped: false }));
-    mesh.position.copy(dir.multiplyScalar(R)); mesh.position.y = -0.95 + stack * 0.62;   // ~0.65 m above the floor, farther rooms stacked above
-    mesh.renderOrder = 10; mesh.userData.spot = s; mesh.userData.base = 1;
-    around.add(mesh); markers.push({ mesh, spot: s });
+  for (const s of neighbours(cur)) {
+    const dx = s.x - cur.x, dz = -(s.y - cur.y);            // Blender (x, y) -> three (x, -z)
+    const dist = Math.hypot(dx, dz), ang = Math.atan2(dx, dz);
+    const R = THREE.MathUtils.clamp(dist * 0.6, 1.6, 3.0);
+    const group = new THREE.Group();
+    group.position.set(Math.sin(ang) * R, -EYE + 0.02, Math.cos(ang) * R);
+    group.rotation.y = ang + Math.PI;                       // chevron points toward the room
+    const ring = new THREE.Mesh(new THREE.CircleGeometry(0.3, 48),
+      new THREE.MeshBasicMaterial({ map: ringTexture(), transparent: true, depthTest: false, toneMapped: false }));
+    ring.rotation.x = -Math.PI / 2; ring.renderOrder = 10;
+    const label = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.1375),
+      new THREE.MeshBasicMaterial({ map: nameTexture(s.name, dist), transparent: true, depthTest: false, toneMapped: false }));
+    label.renderOrder = 11;
+    ring.userData.spot = label.userData.spot = s;
+    group.add(ring); markerRoot.add(group); markerRoot.add(label);
+    label.position.set(group.position.x, -EYE + 0.5, group.position.z);
+    markers.push({ group, ring, label, spot: s });
   }
 }
 
-// ---------- VR menu (look down) + arrival title ----------
-const menu = new THREE.Group(); around.add(menu);
-let menuButtons = [];
+// ---------- VR room list (hidden until you press A / X) + arrival title ----------
+const menu = new THREE.Group(); around.add(menu); menu.visible = false;
+let menuButtons = [], menuOpen = false;
 function buildMenu() {
   menuButtons.forEach((b) => { menu.remove(b); b.material.map.dispose(); b.material.dispose(); });
   menuButtons = [];
-  const n = spots.length;
   spots.forEach((s, i) => {
-    const b = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 0.06),
+    const b = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.094),
       new THREE.MeshBasicMaterial({ map: buttonTexture(s.name, s === cur), transparent: true, depthTest: false, toneMapped: false }));
-    const col = i % 2, row = Math.floor(i / 2);
-    b.position.set(n === 1 ? 0 : (col ? 0.17 : -0.17), -row * 0.075, 0);
-    b.renderOrder = 20; b.userData.spot = s; b.userData.base = 1;
+    b.position.set(0, -i * 0.11, 0);
+    b.renderOrder = 20; b.userData.spot = s;
     menu.add(b); menuButtons.push(b);
   });
-  menu.position.set(0, -0.62, -0.55); menu.rotation.x = -0.95;
+}
+function toggleMenu(open = !menuOpen) {
+  menuOpen = open;
+  if (open) {   // place it 1.2 m in front of you, slightly below eye level
+    const y = headYawNow();
+    menu.position.set(-Math.sin(y) * 1.2, 0.1, -Math.cos(y) * 1.2); menu.rotation.set(0, y, 0);
+  }
 }
 let titleMesh = null, titleT = 0;
 function showTitle(text) {
@@ -145,10 +160,17 @@ const sphMat = new THREE.ShaderMaterial({
   glslVersion: THREE.GLSL3,
   side: THREE.BackSide, depthWrite: false, depthTest: false,
   uniforms: { mapA: { value: null }, mapB: { value: null }, cA: { value: new THREE.Vector3() }, cB: { value: new THREE.Vector3() },
-              t: { value: 0 }, rot: { value: -Math.PI / 2 }, flip: { value: 1 } },   // calibrated against the verified orientation
+              t: { value: 0 }, rot: { value: -Math.PI / 2 }, flip: { value: 1 },   // calibrated against the verified orientation
+              R: { value: 6 }, eyeH: { value: EYE } },
+  // the shell is a flat floor 1.6 m below the eye plus a round wall, so in stereo the floor sits where it should
   vertexShader: /* glsl */`
+    uniform float R, eyeH;
     out vec3 vW;
-    void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+    void main() {
+      vec3 d = normalize(position); float t = R;
+      if (d.y < -0.001) t = min(t, eyeH / -d.y);
+      vec4 w = modelMatrix * vec4(d * t, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w;
+    }`,
   fragmentShader: /* glsl */`
     layout(location = 0) out highp vec4 pc_fragColor;
     #define gl_FragColor pc_fragColor
@@ -174,7 +196,7 @@ const sphMat = new THREE.ShaderMaterial({
     }`,
 });
 const sphere = new THREE.Mesh(new THREE.SphereGeometry(1, 96, 48), sphMat);
-sphere.renderOrder = -1; sphere.frustumCulled = false; sphere.scale.setScalar(12); scene.add(sphere);
+sphere.renderOrder = -1; sphere.frustumCulled = false; scene.add(sphere);
 
 // only the nearest point in each direction is offered (spots.json may list "links" to override)
 function neighbours(s) {
@@ -205,20 +227,21 @@ async function go(s, first = false) {
     const d = new THREE.Vector3(s.x - cur.x, 0, -(s.y - cur.y));
     const dist = d.length();
     sphMat.uniforms.mapB.value = tex; sphMat.uniforms.cB.value.copy(d);
-    sphere.scale.setScalar(dist + 7);
-    markers.forEach((m) => (m.mesh.visible = false));
+    sphMat.uniforms.R.value = Math.max(6, dist + 4);
+    markerRoot.visible = false; toggleMenu(false);
     const dur = THREE.MathUtils.clamp(0.75 + dist * 0.05, 0.9, 1.5) * 1000;
     await new Promise((done) => (glide = { d, start: performance.now(), dur, done }));
     glide = null;
     sphMat.uniforms.mapA.value = tex; sphMat.uniforms.t.value = 0; sphMat.uniforms.cB.value.set(0, 0, 0);
-    rig.position.set(0, 0, 0); sphere.scale.setScalar(12);
+    rig.position.set(0, 0, 0); sphMat.uniforms.R.value = 6;
   } else {
     // far jump (room list): quick fade
+    toggleMenu(false);
     fadeTarget = 1; $('fade').style.opacity = 1; await wait(320);
     sphMat.uniforms.mapA.value = await texP;
   }
   cur = s;
-  buildMarkers(); buildMenu();
+  buildMarkers(); buildMenu(); markerRoot.visible = true;
   $('room').textContent = s.name;
   document.querySelectorAll('#rooms button').forEach((b) => b.classList.toggle('on', b.textContent === s.name));
   if (renderer.xr.isPresenting) showTitle(s.name);
@@ -252,7 +275,7 @@ addEventListener('keydown', (e) => {
 });
 
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
-const pickables = () => [...markers.map((m) => m.mesh), ...(renderer.xr.isPresenting ? menuButtons : [])];
+const pickables = () => (menuOpen && renderer.xr.isPresenting ? menuButtons : markers.flatMap((m) => [m.ring, m.label]));
 function pickAt(e) {
   ndc.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
   ray.setFromCamera(ndc, camera);
@@ -264,13 +287,23 @@ function hoverScreen(e) { if (!drag) { const h = pickAt(e); setHover(h ? h.objec
 function clickScreen(e) { const h = pickAt(e); if (h) go(h.object.userData.spot); }
 
 // ---------- VR controllers ----------
+const ctrlFactory = new XRControllerModelFactory(), handFactory = new XRHandModelFactory();
+const beamMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55, depthTest: false });
+const dotMat = new THREE.MeshBasicMaterial({ color: 0xc9a45c, depthTest: false });
 const controllers = [0, 1].map((i) => {
   const c = renderer.xr.getController(i);
-  const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 0, -1)]),
-    new THREE.LineBasicMaterial({ color: 0xc9a45c, transparent: true, opacity: 0.8 }));
-  line.scale.z = 6; c.add(line); rig.add(c);
-  c.addEventListener('connected', (ev) => { c.userData.gp = ev.data.gamepad; c.userData.hand = ev.data.handedness; });
-  c.addEventListener('selectstart', () => { const h = c.userData.hit; if (h) go(h.userData.spot); });
+  // thin beam (unit length along -Z, stretched to whatever it touches) + a dot where it lands
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.002, 0.004, 1, 8, 1, true).translate(0, 0.5, 0).rotateX(-Math.PI / 2), beamMat);
+  beam.renderOrder = 40; c.add(beam);
+  const dot = new THREE.Mesh(new THREE.SphereGeometry(0.018, 16, 8), dotMat); dot.renderOrder = 41; dot.visible = false;
+  scene.add(dot);
+  c.userData = { beam, dot, hit: null, gp: null, hand: '', btn: false };
+  rig.add(c);
+  const grip = renderer.xr.getControllerGrip(i); grip.add(ctrlFactory.createControllerModel(grip)); rig.add(grip);
+  const hand = renderer.xr.getHand(i); hand.add(handFactory.createHandModel(hand, 'mesh')); rig.add(hand);
+  c.addEventListener('connected', (ev) => { c.userData.gp = ev.data.gamepad; c.userData.hand = ev.data.handedness; c.visible = true; });
+  c.addEventListener('disconnected', () => { c.userData.gp = null; c.visible = false; });
+  c.addEventListener('selectstart', () => { const h = c.userData.hit; if (h) { if (menuOpen) toggleMenu(false); go(h.userData.spot); } });
   return c;
 });
 const tmpM = new THREE.Matrix4();
@@ -278,19 +311,32 @@ let snapReady = true;
 function vrInput() {
   let hit = null;
   for (const c of controllers) {
+    const u = c.userData;
+    if (!c.visible) { u.dot.visible = false; continue; }
     tmpM.identity().extractRotation(c.matrixWorld);
     ray.ray.origin.setFromMatrixPosition(c.matrixWorld);
     ray.ray.direction.set(0, 0, -1).applyMatrix4(tmpM);
     const h = ray.intersectObjects(pickables(), false)[0];
-    c.userData.hit = h ? h.object : null; if (h) hit = h.object;
-    const gp = c.userData.gp;
-    if (gp && gp.axes.length >= 4 && c.userData.hand === 'right') {   // right stick: snap turn
+    u.hit = h ? h.object : null; if (h) hit = h.object;
+    u.beam.scale.z = h ? h.distance : 2.5;
+    u.dot.visible = !!h; if (h) u.dot.position.copy(h.point);
+    const gp = u.gp;
+    if (!gp) continue;
+    // A or X (or B / Y): open / close the room list
+    const pressed = !!(gp.buttons[4]?.pressed || gp.buttons[5]?.pressed);
+    if (pressed && !u.btn) toggleMenu();
+    u.btn = pressed;
+    if (gp.axes.length >= 4 && u.hand === 'right') {   // right stick: snap turn
       const x = gp.axes[2];
       if (Math.abs(x) > 0.7 && snapReady) { rig.rotation.y -= Math.sign(x) * Math.PI / 6; snapReady = false; }
       if (Math.abs(x) < 0.3) snapReady = true;
     }
   }
   hovered = hit;
+}
+function headYawNow() {
+  const v = renderer.xr.isPresenting ? renderer.xr.getCamera() : camera;
+  v.getWorldDirection(camDir); return Math.atan2(-camDir.x, -camDir.z);
 }
 
 // ---------- VR button ----------
@@ -327,24 +373,20 @@ renderer.setAnimationLoop(() => {
   viewCam.getWorldPosition(headPos); around.position.copy(headPos);
   viewCam.getWorldDirection(camDir);
   const headYaw = Math.atan2(-camDir.x, -camDir.z);
-  // markers face the viewer and gently grow on hover
+  // labels face the viewer; a ring grows and turns gold-bright when pointed at
+  const k = Math.min(1, dt * 12);
   for (const m of markers) {
-    m.mesh.lookAt(headPos.x, m.mesh.getWorldPosition(new THREE.Vector3()).y, headPos.z);
-    const target = m.mesh === hovered ? 1.15 : 1; const sc = m.mesh.scale.x + (target - m.mesh.scale.x) * Math.min(1, dt * 12);
-    m.mesh.scale.setScalar(sc);
+    m.label.lookAt(headPos.x, m.label.position.y, headPos.z);
+    const on = hovered && hovered.userData.spot === m.spot;
+    const sc = m.group.scale.x + ((on ? 1.25 : 1) - m.group.scale.x) * k;
+    m.group.scale.setScalar(sc); m.label.scale.setScalar(sc);
+    m.ring.material.color.setScalar(on ? 1 : 0.85);
   }
-  for (const b of menuButtons) { const t = b === hovered ? 1.08 : 1; b.scale.setScalar(b.scale.x + (t - b.scale.x) * Math.min(1, dt * 12)); }
-  // VR menu stays below you and turns with you when you turn away
-  menu.visible = xr;
-  if (xr) {
-    const my = menu.userData.yaw;
-    if (my === undefined || Math.abs(Math.atan2(Math.sin(headYaw - my), Math.cos(headYaw - my))) > 0.9) menu.userData.yaw = headYaw;
-    const y = menu.userData.yaw;
-    menu.position.set(-Math.sin(y) * 0.55, -0.62, -Math.cos(y) * 0.55); menu.rotation.set(-0.95, y, 0, 'YXZ');
-  }
+  for (const b of menuButtons) { const t = b === hovered ? 1.08 : 1; b.scale.setScalar(b.scale.x + (t - b.scale.x) * k); }
+  menu.visible = xr && menuOpen;
   if (titleMesh) {
     titleT -= dt; titleMesh.visible = xr && titleT > 0;
-    titleMesh.position.set(-Math.sin(headYaw) * 1.6, 0.35, -Math.cos(headYaw) * 1.6); titleMesh.rotation.set(0, headYaw, 0);
+    titleMesh.position.set(-Math.sin(headYaw) * 2.2, 0.45, -Math.cos(headYaw) * 2.2); titleMesh.rotation.set(0, headYaw, 0);
     titleMesh.material.opacity = Math.min(1, Math.max(0, titleT));
   }
   fader.material.opacity += (fadeTarget - fader.material.opacity) * Math.min(1, dt * 14);

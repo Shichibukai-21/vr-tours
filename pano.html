@@ -28,16 +28,17 @@
   @media (max-width: 700px) { #hint { display: none; } }
 </style>
 <script type="importmap">
-{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+               "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }
 </script>
 </head>
 <body>
 <div id="loading"><div class="brand">360 TOUR</div><div class="title" id="ltitle"></div><div class="bar"><i id="lbar"></i></div></div>
 <div id="top"><b id="ptitle"></b><span id="room"></span></div>
 <div id="rooms"></div>
-<div id="hint">Drag to look around · scroll to zoom · click a marker to move</div>
+<div id="hint">Drag to look around · scroll to zoom · click a ring on the floor to move</div>
 <button id="vr">ENTER VR</button>
 <div id="fade"></div>
-<script type="module" src="pano.js?v=5"></script>
+<script type="module" src="pano.js?v=7"></script>
 </body>
 </html>
