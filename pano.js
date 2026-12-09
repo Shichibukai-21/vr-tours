@@ -90,7 +90,7 @@ function buildMarkers() {
   markers.forEach((m) => { around.remove(m.mesh); m.mesh.material.map.dispose(); m.mesh.material.dispose(); });
   markers.length = 0;
   const placed = [];       // angles already used, to stack markers that point the same way
-  const others = spots.filter((s) => s !== cur)
+  const others = neighbours(cur)
     .map((s) => ({ s, dx: s.x - cur.x, dz: -(s.y - cur.y) }))      // Blender (x, y) -> three (x, -z)
     .sort((a, b) => Math.hypot(a.dx, a.dz) - Math.hypot(b.dx, b.dz));
   for (const { s, dx, dz } of others) {
@@ -138,15 +138,86 @@ const fader = new THREE.Mesh(new THREE.SphereGeometry(0.3, 24, 12),
   new THREE.MeshBasicMaterial({ color: 0, side: THREE.BackSide, transparent: true, opacity: 0, depthTest: false }));
 fader.renderOrder = 100; around.add(fader);
 
+// ---------- the panorama sphere (Street View-style projection) ----------
+// Each pano is projected from its own capture point onto a room-sized sphere. Flying the camera from A to B
+// while blending A (seen from A's point) into B (seen from B's point) gives the stretch-and-merge effect.
+const sphMat = new THREE.ShaderMaterial({
+  glslVersion: THREE.GLSL3,
+  side: THREE.BackSide, depthWrite: false, depthTest: false,
+  uniforms: { mapA: { value: null }, mapB: { value: null }, cA: { value: new THREE.Vector3() }, cB: { value: new THREE.Vector3() },
+              t: { value: 0 }, rot: { value: -Math.PI / 2 }, flip: { value: 1 } },   // calibrated against the verified orientation
+  vertexShader: /* glsl */`
+    out vec3 vW;
+    void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+  fragmentShader: /* glsl */`
+    layout(location = 0) out highp vec4 pc_fragColor;
+    #define gl_FragColor pc_fragColor
+    uniform sampler2D mapA, mapB; uniform vec3 cA, cB; uniform float t, rot, flip;
+    in vec3 vW;
+    vec2 eq(vec3 d) {
+      float c = cos(rot), s = sin(rot);
+      d = vec3(c * d.x + s * d.z, d.y, -s * d.x + c * d.z); d.x *= flip;
+      return vec2(atan(d.z, d.x) * 0.15915494 + 0.5, asin(clamp(d.y, -1.0, 1.0)) * 0.31830989 + 0.5);
+    }
+    vec4 samp(sampler2D m, vec3 d) {
+      vec2 uv = eq(normalize(d));
+      // seam-safe mip selection (no line where the image wraps around)
+      vec2 u2 = vec2(fract(uv.x + 0.5), uv.y);
+      vec2 dx = dFdx(uv), dy = dFdy(uv), dx2 = dFdx(u2), dy2 = dFdy(u2);
+      if (dot(dx2, dx2) < dot(dx, dx)) dx = dx2; if (dot(dy2, dy2) < dot(dy, dy)) dy = dy2;
+      return textureGrad(m, uv, dx, dy);
+    }
+    void main() {
+      vec4 a = samp(mapA, vW - cA);
+      gl_FragColor = t > 0.001 ? mix(a, samp(mapB, vW - cB), t) : a;
+      #include <colorspace_fragment>
+    }`,
+});
+const sphere = new THREE.Mesh(new THREE.SphereGeometry(1, 96, 48), sphMat);
+sphere.renderOrder = -1; sphere.frustumCulled = false; sphere.scale.setScalar(12); scene.add(sphere);
+
+// only the nearest point in each direction is offered (spots.json may list "links" to override)
+function neighbours(s) {
+  if (s.links) return spots.filter((o) => s.links.includes(o.name));
+  const out = [];
+  const others = spots.filter((o) => o !== s).sort((a, b) => Math.hypot(a.x - s.x, a.y - s.y) - Math.hypot(b.x - s.x, b.y - s.y));
+  for (const o of others) {
+    const ang = Math.atan2(o.x - s.x, o.y - s.y);
+    const blocked = out.some((n) => { const a2 = Math.atan2(n.x - s.x, n.y - s.y); return Math.abs(Math.atan2(Math.sin(a2 - ang), Math.cos(a2 - ang))) < 0.33; });   // ~19 degrees = "same direction"
+    if (!blocked) out.push(o);
+  }
+  return out;
+}
+
 // ---------- moving between rooms ----------
-let busy = false;
+let busy = false, glide = null;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const ease = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
 async function go(s, first = false) {
   if (busy || s === cur) return; busy = true;
   const texP = loadPano(s);
-  if (!first) { fadeTarget = 1; $('fade').style.opacity = 1; await wait(320); }
-  const tex = await texP;
-  cur = s; scene.background = tex;
+  const neighbour = cur && neighbours(cur).includes(s);
+  if (first) {
+    sphMat.uniforms.mapA.value = await texP;
+  } else if (neighbour) {
+    // glide: fly toward the next point while the two panoramas merge
+    const tex = await texP;
+    const d = new THREE.Vector3(s.x - cur.x, 0, -(s.y - cur.y));
+    const dist = d.length();
+    sphMat.uniforms.mapB.value = tex; sphMat.uniforms.cB.value.copy(d);
+    sphere.scale.setScalar(dist + 7);
+    markers.forEach((m) => (m.mesh.visible = false));
+    const dur = THREE.MathUtils.clamp(0.75 + dist * 0.05, 0.9, 1.5) * 1000;
+    await new Promise((done) => (glide = { d, start: performance.now(), dur, done }));
+    glide = null;
+    sphMat.uniforms.mapA.value = tex; sphMat.uniforms.t.value = 0; sphMat.uniforms.cB.value.set(0, 0, 0);
+    rig.position.set(0, 0, 0); sphere.scale.setScalar(12);
+  } else {
+    // far jump (room list): quick fade
+    fadeTarget = 1; $('fade').style.opacity = 1; await wait(320);
+    sphMat.uniforms.mapA.value = await texP;
+  }
+  cur = s;
   buildMarkers(); buildMenu();
   $('room').textContent = s.name;
   document.querySelectorAll('#rooms button').forEach((b) => b.classList.toggle('on', b.textContent === s.name));
@@ -244,6 +315,12 @@ const camDir = new THREE.Vector3();
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.1);
   const xr = renderer.xr.isPresenting;
+  if (glide) {
+    const p = Math.min(1, (performance.now() - glide.start) / glide.dur);
+    rig.position.copy(glide.d).multiplyScalar(ease(p));
+    sphMat.uniforms.t.value = THREE.MathUtils.smoothstep(p, 0.2, 0.85);
+    if (p >= 1) glide.done();
+  }
   if (!xr) { camera.rotation.set(pitch, yaw, 0); }
   else vrInput();
   const viewCam = xr ? renderer.xr.getCamera() : camera;
@@ -294,6 +371,6 @@ addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; cam
     await go(start, true);
     $('loading').style.opacity = 0; setTimeout(() => $('loading').remove(), 500);
     setupVR();
-    window.__pano = { go, spots, camera, renderer, setYaw: (d) => (yaw = d) };
+    window.__pano = { go, spots, camera, renderer, scene, sphere, sphMat, texCache, neighbours, setYaw: (d) => (yaw = d), setPitch: (p) => (pitch = p) };
   } catch (e) { $('ltitle').textContent = 'Could not load: ' + e.message; console.error(e); }
 })();
