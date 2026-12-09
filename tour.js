@@ -16,7 +16,8 @@ const PANO_ROT = Math.PI / 2;   // verified: Reception pano lines up with the mo
 
 const $ = (id) => document.getElementById(id);
 // report problems back to the local server (tour-client.log) so they can be read without the headset off
-const report = (msg) => { try { navigator.sendBeacon ? navigator.sendBeacon('log', String(msg)) : fetch('log', { method: 'POST', body: String(msg) }); } catch (_) {} };
+const LOCAL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+const report = (msg) => { if (!LOCAL) return; try { navigator.sendBeacon ? navigator.sendBeacon('log', String(msg)) : fetch('log', { method: 'POST', body: String(msg) }); } catch (_) {} };
 addEventListener('error', (e) => report('ERROR ' + e.message + ' @' + (e.filename || '').split('/').pop() + ':' + e.lineno));
 addEventListener('unhandledrejection', (e) => report('REJECT ' + (e.reason && (e.reason.stack || e.reason.message || e.reason))));
 report('page open ' + navigator.userAgent);
