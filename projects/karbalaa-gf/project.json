@@ -12,5 +12,6 @@
   "lightmapSkip": ["GF ISO - Floor"],
   "exposure": 1.0,
   "envPano": "pano/main-hall.jpg",
-  "envIntensity": 1.0
+  "envIntensity": 1.0,
+  "splat": { "name": "Main Hall", "file": "splat/main-hall.ply", "zone": [15, 24], "start": [0.25, 19.45], "startYaw": 0 }
 }

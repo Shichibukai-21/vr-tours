@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Walkthrough</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font-family: "Segoe UI", system-ui, sans-serif; color: #f3ead8; }
+  canvas { display: block; touch-action: none; }
+  #loading { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: #0d0c0a; z-index: 10; transition: opacity .5s; }
+  #loading .brand { letter-spacing: .35em; font-size: 13px; color: #c9a45c; }
+  #loading .title { font-size: 26px; font-weight: 600; text-align: center; padding: 0 20px; }
+  #loading .bar { width: 240px; height: 3px; background: #2a2620; border-radius: 2px; overflow: hidden; }
+  #loading .bar i { display: block; height: 100%; width: 0; background: #c9a45c; transition: width .2s; }
+  #loading .sub { font-size: 13px; color: #ffffff80; }
+  #top { position: fixed; top: 0; left: 0; right: 0; padding: 14px 18px; display: flex; align-items: baseline; gap: 12px;
+         background: linear-gradient(#000a, #0000); pointer-events: none; }
+  #top b { font-size: 17px; } #top span { color: #c9a45c; font-size: 14px; }
+  #hint { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); font-size: 13px; color: #ffffffb0;
+          background: #0008; padding: 6px 14px; border-radius: 16px; pointer-events: none; white-space: nowrap; }
+  #vr { position: fixed; right: 16px; bottom: 16px; cursor: pointer; padding: 12px 26px; border-radius: 26px;
+        background: #c9a45c; color: #15120c; font-weight: 700; letter-spacing: .08em; border: 0; font-size: 15px; display: none; }
+  #p360 { position: fixed; left: 16px; bottom: 16px; padding: 9px 16px; border-radius: 20px; background: #000b; color: #fff;
+          border: 1px solid #ffffff22; font-size: 14px; text-decoration: none; }
+  @media (max-width: 700px) { #hint { display: none; } }
+</style>
+<script type="importmap">
+{ "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/",
+    "@sparkjsdev/spark": "https://cdn.jsdelivr.net/npm/@sparkjsdev/spark@2.4.0/dist/spark.module.js" } }
+</script>
+</head>
+<body>
+<div id="loading"><div class="brand">WALKTHROUGH</div><div class="title" id="ltitle"></div><div class="bar"><i id="lbar"></i></div><div class="sub" id="lsub">Loading…</div></div>
+<div id="top"><b id="ptitle"></b><span id="room"></span></div>
+<div id="hint">Click the floor to walk · drag to look · W A S D to move</div>
+<a id="p360" href="#">360 tour</a>
+<button id="vr">ENTER VR</button>
+<script type="module" src="walk.js?v=2"></script>
+</body>
+</html>
