@@ -204,13 +204,17 @@ addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; cam
     const title = project.title + (project.subtitle ? ' · ' + project.subtitle : '');
     document.title = project.title + ' — Walkthrough';
     $('ltitle').textContent = title; $('ptitle').textContent = title; $('room').textContent = S.name || '';
-    $('p360').href = 'pano.html?p=' + encodeURIComponent(PID);
+    if (project.spots) $('p360').href = 'pano.html?p=' + encodeURIComponent(PID); else $('p360').remove();
     walk = await (await fetch(BASE + 'walk.json', { cache: 'no-cache' })).json();
     zone = S.zone || zone;
     const start = b2t(S.start[0], S.start[1]); rig.position.copy(start);
     yaw = -((S.startYaw || 0) * Math.PI) / 180;
     // download with progress, then hand the bytes to Spark
-    const res = await fetch(BASE + S.file);
+    // the Quest gets a lighter file; ?file= overrides (testing)
+    const quest = /OculusBrowser|Quest/i.test(navigator.userAgent);
+    const file = qs.get('file') || (quest && S.fileQuest ? S.fileQuest : S.file);
+    S.file = file;
+    const res = await fetch(BASE + file);
     const total = +res.headers.get('content-length') || S.bytes || 0;
     const reader = res.body.getReader(); const parts = []; let got = 0;
     for (;;) {
@@ -227,6 +231,22 @@ addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; cam
     if (mesh.initialized) await mesh.initialized;
     $('loading').style.opacity = 0; setTimeout(() => $('loading').remove(), 500);
     setupVR();
-    window.__walk = { renderer, scene, camera, rig, mesh, setYaw: (v) => (yaw = v), setPitch: (v) => (pitch = v) };
+    // shot(): render from an exact Blender camera (used to compare against held-out Cycles renders)
+    const shot = async (c, w = 1280, h = 960) => {
+      const oldSize = [innerWidth, innerHeight], oldPR = renderer.getPixelRatio(), oldFov = camera.fov, oldPos = rig.position.clone();
+      renderer.setPixelRatio(1); renderer.setSize(w, h, false); camera.aspect = w / h;
+      // Blender fov is horizontal for landscape images
+      camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(c.fov) / 2) * h / w));
+      camera.updateProjectionMatrix();
+      rig.position.set(c.x, c.z - EYE, -c.y); yaw = THREE.MathUtils.degToRad(c.yaw); pitch = THREE.MathUtils.degToRad(c.pitch);
+      camera.position.set(0, EYE, 0); camera.rotation.set(pitch, yaw, 0);
+      for (let i = 0; i < 12; i++) { renderer.render(scene, camera); await new Promise((r) => requestAnimationFrame(r)); }
+      renderer.render(scene, camera);
+      const url = renderer.domElement.toDataURL('image/jpeg', 0.92);
+      renderer.setPixelRatio(oldPR); renderer.setSize(oldSize[0], oldSize[1]); camera.aspect = oldSize[0] / oldSize[1];
+      camera.fov = oldFov; camera.updateProjectionMatrix(); rig.position.copy(oldPos);
+      return url;
+    };
+    window.__walk = { renderer, scene, camera, rig, mesh, spark, shot, setYaw: (v) => (yaw = v), setPitch: (v) => (pitch = v) };
   } catch (e) { $('lsub').textContent = 'Could not load: ' + e.message; console.error(e); }
 })();

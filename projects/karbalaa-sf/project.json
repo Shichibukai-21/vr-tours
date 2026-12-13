@@ -1,0 +1,21 @@
+{
+  "id": "karbalaa-sf",
+  "title": "Karbalaa Sales Building",
+  "subtitle": "Second & Third Floor",
+  "cover": "cover.jpg",
+  "walk": "walk.json",
+  "splat": {
+    "name": "Second & Third Floor",
+    "file": "splat/floor-pc.ply",
+    "fileQuest": "splat/floor-quest.ply",
+    "zone": [
+      -1,
+      36
+    ],
+    "start": [
+      4.4,
+      11.4
+    ],
+    "startYaw": 0
+  }
+}
