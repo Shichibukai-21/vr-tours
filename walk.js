@@ -23,7 +23,10 @@ scene.background = new THREE.Color(0x0d0c0a);
 const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 200);
 camera.rotation.order = 'YXZ';
 const rig = new THREE.Group(); rig.add(camera); scene.add(rig);
-const spark = new SparkRenderer({ renderer }); scene.add(spark);
+// Headsets can't draw a whole floor every frame: Spark's level-of-detail keeps each frame
+// to a splat budget (detail where you are, less far away). ?quest=1 tests this path on a PC.
+const QUEST = /OculusBrowser|Quest/i.test(navigator.userAgent) || qs.get('quest') === '1';
+const spark = new SparkRenderer({ renderer, lodSplatCount: QUEST ? +(qs.get('budget') || 500000) : undefined }); scene.add(spark);
 
 // ---------- walkable area (same grid the 360 tour uses) ----------
 let walk = null, zone = [-1e9, 1e9];
@@ -210,9 +213,8 @@ addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; cam
     const start = b2t(S.start[0], S.start[1]); rig.position.copy(start);
     yaw = -((S.startYaw || 0) * Math.PI) / 180;
     // download with progress, then hand the bytes to Spark
-    // the Quest gets a lighter file; ?file= overrides (testing)
-    const quest = /OculusBrowser|Quest/i.test(navigator.userAgent);
-    const file = qs.get('file') || (quest && S.fileQuest ? S.fileQuest : S.file);
+    // every device loads the same file (headsets thin it per frame with level-of-detail); ?file= overrides (testing)
+    const file = qs.get('file') || S.file;
     S.file = file;
     const res = await fetch(BASE + file);
     const total = +res.headers.get('content-length') || S.bytes || 0;
@@ -224,8 +226,8 @@ addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; cam
       $('lsub').textContent = `Loading ${(got / 1e6).toFixed(0)}${total ? ' / ' + (total / 1e6).toFixed(0) : ''} MB`;
     }
     const bytes = new Uint8Array(got); let o = 0; for (const p of parts) { bytes.set(p, o); o += p.length; }
-    $('lsub').textContent = 'Preparing…';
-    const mesh = new SplatMesh({ fileBytes: bytes.buffer, fileName: S.file });
+    $('lsub').textContent = QUEST ? 'Preparing for headset…' : 'Preparing…';
+    const mesh = new SplatMesh({ fileBytes: bytes.buffer, fileName: S.file, lod: QUEST });
     mesh.rotation.x = -Math.PI / 2;            // Blender is Z-up, three.js is Y-up
     scene.add(mesh);
     if (mesh.initialized) await mesh.initialized;
