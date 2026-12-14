@@ -1,1 +1,1 @@
-{"id": "karbalaa-sf", "title": "Karbalaa Sales Building", "subtitle": "Second & Third Floor", "cover": "cover.jpg", "walk": "walk.json", "splat": {"name": "Second & Third Floor", "file": "splat/floor-pc.ply", "zone": [-1, 36], "start": [4.4, 11.4], "startYaw": 0}}
+{"id": "karbalaa-sf", "title": "Karbalaa Sales Building", "subtitle": "Second & Third Floor", "cover": "cover.jpg", "walk": "walk.json", "splat": {"name": "Second & Third Floor", "file": "splat/floor-pc.ply", "zone": [-1, 36], "start": [4.4, 11.4], "startYaw": 0, "fileHeadset": "splat/floor-headset.ply"}}

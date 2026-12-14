@@ -23,10 +23,48 @@ scene.background = new THREE.Color(0x0d0c0a);
 const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 200);
 camera.rotation.order = 'YXZ';
 const rig = new THREE.Group(); rig.add(camera); scene.add(rig);
-// Headsets can't draw a whole floor every frame: Spark's level-of-detail keeps each frame
-// to a splat budget (detail where you are, less far away). ?quest=1 tests this path on a PC.
+// Headsets get their own small model (trained with a splat budget) and a lighter render setup.
+// ?quest=1 tests the headset path on a PC; ?hud=1 shows the frame rate (also inside VR).
 const QUEST = /OculusBrowser|Quest/i.test(navigator.userAgent) || qs.get('quest') === '1';
-const spark = new SparkRenderer({ renderer, lodSplatCount: QUEST ? +(qs.get('budget') || 500000) : undefined }); scene.add(spark);
+const HUD = qs.get('hud') === '1';
+const spark = new SparkRenderer({ renderer }); scene.add(spark);
+
+// ---------- headset quality levels: step down when the frame rate drops ----------
+// Each level limits how much screen a single splat may paint (the Quest is limited by pixels painted).
+const LEVELS = [
+  { minAlpha: 0.5 / 255, maxPixelRadius: 512, maxStdDev: Math.sqrt(8) },   // full (PC)
+  { minAlpha: 1.5 / 255, maxPixelRadius: 256, maxStdDev: Math.sqrt(8) },   // ~no visible change
+  { minAlpha: 3 / 255, maxPixelRadius: 160, maxStdDev: 2.5 },
+  { minAlpha: 5 / 255, maxPixelRadius: 100, maxStdDev: 2.2 },
+];
+let level = 0;
+const setLevel = (l) => { level = l; Object.assign(spark, LEVELS[l]); };
+if (QUEST) setLevel(1);
+const fps = { frames: 0, t0: performance.now(), value: 0, slow: 0 };
+function trackFps(xr) {
+  fps.frames++;
+  const now = performance.now(), dt = now - fps.t0;
+  if (dt < 1000) return;
+  fps.value = Math.round(fps.frames * 1000 / dt); fps.frames = 0; fps.t0 = now;
+  if (xr && QUEST && fps.value < 60) { if (++fps.slow >= 2 && level < LEVELS.length - 1) { setLevel(level + 1); fps.slow = 0; } }
+  else fps.slow = 0;
+  if (HUD) drawHud();
+}
+let hudCtx = null, hudTex = null, hudDiv = null;
+function drawHud() {
+  const text = `${fps.value} fps · level ${level} · ${(window.__walk?.mesh?.numSplats / 1e6 || 0).toFixed(2)}M splats`;
+  if (!hudDiv) { hudDiv = document.createElement('div'); hudDiv.style.cssText = 'position:fixed;left:10px;bottom:10px;z-index:9;color:#fff;background:#000a;padding:4px 8px;font:13px monospace'; document.body.appendChild(hudDiv); }
+  hudDiv.textContent = text;
+  if (!hudCtx) {
+    const c = document.createElement('canvas'); c.width = 512; c.height = 64; hudCtx = c.getContext('2d');
+    hudTex = new THREE.CanvasTexture(c);
+    const plane = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.05), new THREE.MeshBasicMaterial({ map: hudTex, transparent: true, depthTest: false }));
+    plane.position.set(0, -0.25, -1); plane.renderOrder = 999; camera.add(plane); hudCtx.plane = plane;
+  }
+  hudCtx.plane.visible = renderer.xr.isPresenting;
+  hudCtx.clearRect(0, 0, 512, 64); hudCtx.fillStyle = '#000a'; hudCtx.fillRect(0, 0, 512, 64);
+  hudCtx.fillStyle = '#fff'; hudCtx.font = '30px monospace'; hudCtx.fillText(text, 12, 42); hudTex.needsUpdate = true;
+}
 
 // ---------- walkable area (same grid the 360 tour uses) ----------
 let walk = null, zone = [-1e9, 1e9];
@@ -162,8 +200,9 @@ async function setupVR() {
     if (renderer.xr.isPresenting) { renderer.xr.getSession().end(); return; }
     try {
       const s = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'hand-tracking'] });
-      renderer.xr.setFramebufferScaleFactor(1.0);
+      renderer.xr.setFramebufferScaleFactor(QUEST ? +(qs.get('scale') || 0.75) : 1.0);
       await renderer.xr.setSession(s);
+      renderer.xr.setFoveation(1);            // paint less detail at the edges of the lenses
       rig.rotation.y = yaw; camera.rotation.set(0, 0, 0); cursor.visible = false;
       b.textContent = 'EXIT VR';
       s.addEventListener('end', () => { b.textContent = 'ENTER VR'; rig.rotation.y = 0; vrCursor.visible = false; });
@@ -196,6 +235,7 @@ renderer.setAnimationLoop(() => {
     }
   } else { camera.position.set(0, 0, 0); vrInput(dt); }
   renderer.render(scene, camera);
+  trackFps(xr);
 });
 addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
 
@@ -213,8 +253,8 @@ addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; cam
     const start = b2t(S.start[0], S.start[1]); rig.position.copy(start);
     yaw = -((S.startYaw || 0) * Math.PI) / 180;
     // download with progress, then hand the bytes to Spark
-    // every device loads the same file (headsets thin it per frame with level-of-detail); ?file= overrides (testing)
-    const file = qs.get('file') || S.file;
+    // headsets load their own small model when there is one; ?file= overrides (testing)
+    const file = qs.get('file') || (QUEST && S.fileHeadset ? S.fileHeadset : S.file);
     S.file = file;
     const res = await fetch(BASE + file);
     const total = +res.headers.get('content-length') || S.bytes || 0;
@@ -226,8 +266,8 @@ addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; cam
       $('lsub').textContent = `Loading ${(got / 1e6).toFixed(0)}${total ? ' / ' + (total / 1e6).toFixed(0) : ''} MB`;
     }
     const bytes = new Uint8Array(got); let o = 0; for (const p of parts) { bytes.set(p, o); o += p.length; }
-    $('lsub').textContent = QUEST ? 'Preparing for headset…' : 'Preparing…';
-    const mesh = new SplatMesh({ fileBytes: bytes.buffer, fileName: S.file, lod: QUEST });
+    $('lsub').textContent = 'Preparing…';
+    const mesh = new SplatMesh({ fileBytes: bytes.buffer, fileName: S.file });
     mesh.rotation.x = -Math.PI / 2;            // Blender is Z-up, three.js is Y-up
     scene.add(mesh);
     if (mesh.initialized) await mesh.initialized;
@@ -249,6 +289,6 @@ addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; cam
       camera.fov = oldFov; camera.updateProjectionMatrix(); rig.position.copy(oldPos);
       return url;
     };
-    window.__walk = { renderer, scene, camera, rig, mesh, spark, shot, setYaw: (v) => (yaw = v), setPitch: (v) => (pitch = v) };
+    window.__walk = { setLevel, fps, renderer, scene, camera, rig, mesh, spark, shot, setYaw: (v) => (yaw = v), setPitch: (v) => (pitch = v) };
   } catch (e) { $('lsub').textContent = 'Could not load: ' + e.message; console.error(e); }
 })();
